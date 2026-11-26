@@ -1,0 +1,41 @@
+server:
+  port: 8091
+
+spring:
+  application:
+    name: bulkhead-pattern-demo
+
+bulkhead:
+  # Per-dependency bulkhead size. The shared pool used for comparison is
+  # this value multiplied by the number of dependencies, so both modes get
+  # the same total capacity.
+  max-concurrent: 4
+  max-queue: 8
+  max-wait-ms: 300
+  downstream-timeout-ms: 1000
+  latencies:
+    inventory: 80
+    pricing: 120
+    recommendations: 200
+  cells:
+    cell-a:
+      tenants:
+        - acme
+        - initech
+    cell-b:
+      tenants:
+        - globex
+        - umbrella
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics
+  endpoint:
+    health:
+      show-details: always
+
+logging:
+  level:
+    com.example.bulkheaddemo: INFO

@@ -1,0 +1,84 @@
+@host = http://localhost:8091
+@tenant = acme
+
+### Dashboard
+GET {{host}}/
+
+### Health
+GET {{host}}/actuator/health
+
+### Current limits, latencies, cells, and tenant mapping
+GET {{host}}/api/admin/config
+
+### Single checkout with per-dependency bulkheads (healthy, no fallback)
+POST {{host}}/api/checkout?tenant={{tenant}}&mode=BULKHEAD
+
+### Single checkout with one shared pool (healthy under no load)
+POST {{host}}/api/checkout?tenant={{tenant}}&mode=SHARED
+
+### Single checkout inside the tenant's cell
+POST {{host}}/api/checkout?tenant={{tenant}}&mode=CELL
+
+### Unknown tenant -> 400
+POST {{host}}/api/checkout?tenant=nobody&mode=BULKHEAD
+
+### Manual load: 12 concurrent checkouts on per-dependency bulkheads
+POST {{host}}/api/load?tenant={{tenant}}&mode=BULKHEAD&requests=12
+
+### Shared pool collapse: slow batch takes the pool, all checkouts fail
+# Expect failed = 12
+POST {{host}}/api/scenarios/isolation?tenant={{tenant}}&mode=SHARED&batchSize=12&checkouts=12&slowRecommendationsMs=1500
+
+### Bulkhead isolation: the slow batch only fills the recommendations pool
+# Expect failed = 0 and degraded = 12
+POST {{host}}/api/scenarios/isolation?tenant={{tenant}}&mode=BULKHEAD&batchSize=12&checkouts=12&slowRecommendationsMs=1500
+
+### Compare both layouts with the same total capacity
+POST {{host}}/api/scenarios/compare?tenant={{tenant}}&batchSize=12&checkouts=12&slowRecommendationsMs=1500
+
+### Cell isolation: flood cell-a, then check a cell mate and a tenant in cell-b
+POST {{host}}/api/scenarios/cells?noisyTenant=acme&cellMateTenant=initech&quietTenant=globex&requests=16&slowRecommendationsMs=1500
+
+### Invalid scenario sizes -> 400
+POST {{host}}/api/scenarios/isolation?tenant={{tenant}}&mode=BULKHEAD&batchSize=0&checkouts=12
+
+### Live metrics: per-pool gauges, counters, workflow totals
+GET {{host}}/api/metrics
+
+### Event log (newest first)
+GET {{host}}/api/events?limit=30
+
+### Change limits at runtime (resizes every pool without a restart)
+PUT {{host}}/api/admin/config
+Content-Type: application/json
+
+{
+  "maxConcurrent": 6,
+  "maxQueue": 10,
+  "maxWaitMs": 250,
+  "downstreamTimeoutMs": 800,
+  "latencies": {
+    "inventory": 60,
+    "pricing": 90,
+    "recommendations": 180
+  }
+}
+
+### Invalid limits -> 400
+PUT {{host}}/api/admin/config
+Content-Type: application/json
+
+{
+  "maxConcurrent": 0,
+  "maxQueue": 10,
+  "maxWaitMs": 250,
+  "downstreamTimeoutMs": 800,
+  "latencies": {
+    "inventory": 60,
+    "pricing": 90,
+    "recommendations": 180
+  }
+}
+
+### Reset counters (409 while any pool is busy)
+POST {{host}}/api/admin/reset
